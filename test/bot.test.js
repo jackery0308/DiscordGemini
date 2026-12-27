@@ -114,3 +114,11 @@ test('retries a failed request, then stays quiet rather than leak the error', as
 	assert.equal(prompts.length, 3);
 	assert.deepEqual(m.sent, []);
 });
+
+test('two people writing at once both stay in the history', async () => {
+	const { chat } = bot();
+	generate = () => new Promise(done => setTimeout(() => done('hello'), 20));
+	await Promise.all(['one', 'two', 'three'].map(text => chat.execute(message(text))));
+	await chat.execute(message('last'));
+	for (const text of ['one', 'two', 'three']) assert.match(prompts.at(-1), new RegExp(`sam: ${text}`));
+});

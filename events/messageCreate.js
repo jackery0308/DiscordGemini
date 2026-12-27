@@ -20,6 +20,17 @@ async function readList(file) {
 	}
 }
 
+/* Someone else may have been answered while Gemini was thinking, so the file is read again
+   here, and only one update runs at a time. */
+let saving = Promise.resolve();
+function saveHistory(...entries) {
+	saving = saving.then(async () => {
+		const history = [...await readList(historyFile), ...entries].slice(-HISTORY_LENGTH);
+		await fs.writeFile(historyFile, JSON.stringify(history));
+	}).catch(console.error);
+	return saving;
+}
+
 /* Discord refuses messages over 2000 characters, so long answers go out in pieces. */
 function split(text) {
 	const parts = [];
@@ -69,8 +80,7 @@ module.exports = {
 		}
 		if (!answer) return;
 
-		history.push({ name: speaker, content: text }, { name: botName, content: answer.slice(0, 1000) });
-		await fs.writeFile(historyFile, JSON.stringify(history.slice(-HISTORY_LENGTH))).catch(console.error);
+		await saveHistory({ name: speaker, content: text }, { name: botName, content: answer.slice(0, 1000) });
 
 		const parts = split(answer);
 		for (let i = 0; i < parts.length; i++) {
