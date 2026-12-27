@@ -1,145 +1,92 @@
-const { Events, EmbedBuilder } = require('discord.js');
-const { GoogleGenerativeAI } = require("@google/generative-ai");
+const { Events } = require('discord.js');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
 const genAI = new GoogleGenerativeAI(process.env.Gemini_API_KEY);
+const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+const historyFile = path.join(__dirname, 'history.json');
+const memoryFile = path.join(__dirname, '..', 'commands', 'memoryBank.json');
+const HISTORY_LENGTH = 20;
+const DISCORD_LIMIT = 2000;
 
-// Load local Database
-const fs = require('fs');
-const path = require('path');
-const { promisify } = require('util');
-const prompt = require('./prompt.js');
-const { channel } = require('diagnostics_channel');
-const readFileAsync = promisify(fs.readFile);
-const writeFileAsync = promisify(fs.writeFile);
+async function readList(file) {
+	try {
+		const list = JSON.parse(await fs.readFile(file, 'utf8'));
+		return Array.isArray(list) ? list : [];
+	} catch (error) {
+		if (error.code !== 'ENOENT') console.error(error);
+		return [];
+	}
+}
 
-const historyDbFilePath = path.join(__dirname, 'history.json');
-const memoryBankFilePath = path.join(__dirname, '..', 'commands', 'memoryBank.json');
+/* Someone else may have been answered while Gemini was thinking, so the file is read again
+   here, and only one update runs at a time. */
+let saving = Promise.resolve();
+function saveHistory(...entries) {
+	saving = saving.then(async () => {
+		const history = [...await readList(historyFile), ...entries].slice(-HISTORY_LENGTH);
+		await fs.writeFile(historyFile, JSON.stringify(history));
+	}).catch(console.error);
+	return saving;
+}
+
+/* Discord refuses messages over 2000 characters, so long answers go out in pieces. */
+function split(text) {
+	const parts = [];
+	while (text.length > DISCORD_LIMIT) {
+		let cut = text.lastIndexOf('\n', DISCORD_LIMIT);
+		if (cut < DISCORD_LIMIT / 2) cut = DISCORD_LIMIT;
+		parts.push(text.slice(0, cut));
+		text = text.slice(cut).replace(/^\n/, '');
+	}
+	if (text.trim()) parts.push(text);
+	return parts;
+}
+
+function buildPrompt(botName, memory, history, speaker, text) {
+	return [
+		`You are ${botName}, a friendly chat bot in a Discord server. Reply to the last message only.`,
+		memory.length ? 'Things you were asked to remember:\n' + memory.map(m => '- ' + m.content).join('\n') : '',
+		history.length ? 'Recent conversation:\n' + history.map(h => `${h.name}: ${h.content}`).join('\n') : '',
+		`${speaker}: ${text}`,
+	].filter(Boolean).join('\n\n');
+}
 
 module.exports = {
 	name: Events.MessageCreate,
 	async execute(message) {
-		if (message.channelId == process.env.DISCORD_CHANNEL_ID && !message.author.bot && !message.system) {
-			let content = message.content;
-			let author = message.author;
-			let nickname = message.member.nickname || author.username;
-			let id = author.id;
-			let cleanMessage = content.replace(/<@(\d+)>/gi, ($0, $1) => {
-			return `<@${nickname}>`;
-			});
-			let currentMessage = {role: "user", content: cleanMessage};
-			let currentAuthor = {role: "system", content: `${nickname}:`}
-			let historyLength = 20;
-			let history = [];
+		if (message.channelId !== process.env.DISCORD_CHANNEL_ID || message.author.bot || message.system) return;
+		const speaker = message.member?.nickname || message.author.username;
+		const text = message.content.slice(0, 1000);
+		if (!text.trim()) return;	// images or stickers only
+
+		const memory = (await readList(memoryFile)).filter(m => m?.content && !m.content.startsWith('You need to remember'));
+		const history = (await readList(historyFile)).filter(h => h && h.name && h.content);
+		const botName = message.client.user.username;
+
+		let answer;
+		for (let attempt = 1; attempt <= 3 && !answer; attempt++) {
 			try {
-			  const dbData = await readFileAsync(historyDbFilePath, { encoding: 'utf8' });
-			  history = JSON.parse(dbData);
+				await message.channel.sendTyping();
+				const model = genAI.getGenerativeModel({ model: MODEL });
+				const { response } = await model.generateContent(buildPrompt(botName, memory, history, speaker, text));
+				answer = response.promptFeedback?.blockReason
+					? "I can't answer that one. Please try asking differently."
+					: response.text();
 			} catch (error) {
-			  if (error.code !== 'ENOENT') {
 				console.error(error);
-			  }
 			}
+		}
+		if (!answer) return;
 
-			if (!Array.isArray(history)) {
-				history = [];
-			}
+		await saveHistory({ name: speaker, content: text }, { name: botName, content: answer.slice(0, 1000) });
 
-			let memoryBank = [];
-			try {
-			  const dbData = await readFileAsync(memoryBankFilePath, { encoding: 'utf8' });
-			  memoryBank = JSON.parse(dbData);
-			} catch (error) {
-			  if (error.code !== 'ENOENT') {
-				console.error(error);
-			  }
-			}
-
-			if (!Array.isArray(memoryBank)) {
-				memoryBank = [];
-			}
-			// To add date to the message //
-			// let d = new Date(message.createdTimestamp);
-			// let date = new Intl.DateTimeFormat('en-GB', { 
-			// 	year: 'numeric',
-			// 	month: '2-digit',
-			// 	day: '2-digit',
-			// 	hour: '2-digit',
-			// 	minute: '2-digit',
-			// 	second: '2-digit',
-			// 	hour12: false
-			// }).format(d);
-			//let timestamp = `[${date}]`;
-
-			const desiredLength = 1000;
-			while (`${cleanMessage}`.length > desiredLength) {
-			cleanMessage = `${cleanMessage}`.slice(0, -1);
-			}
-			let conversation = prompt(message, nickname);
-			conversation = conversation.concat(memoryBank);
-			conversation = conversation.concat(history);
-			conversation.push(prompt(message, nickname)[prompt.length - 1]);
-			conversation.push(currentAuthor);
-			conversation.push(currentMessage);
-			let completionIndex = 3;
-			let responseSent = false;
-			while (completionIndex != 0 && !responseSent) {
-				message.channel.sendTyping();
-				completionIndex--;
-
-				const model = genAI.getGenerativeModel({ model: "gemini-pro"});
-				try {
-					const result = await model.generateContent(message.content);
-					const response = await result.response;
-				
-					// Check for successful generation
-					if (response.promptFeedback.blockReason == null) {
-						messageResponse = response.text();
-						console.log(messageResponse);
-					} 
-					else {
-					  // Handle specific error types
-					  if (response.promptFeedback.blockReason === "SAFETY") {
-						console.error("Text blocked due to safety concerns. Please rephrase your prompt.");
-						messageResponse = "Your request generated content that violates safety guidelines. Please try again with a different prompt.";
-					  } else if (response.promptFeedback.blockReason === "MODEL_UNAVAILABLE") {
-						console.error("Model unavailable. Please try again later.");
-						messageResponse = "The model is currently unavailable. Please try again later.";
-					  } else {
-						// General error handling
-						console.error("Generation failed", response.error);
-						messageResponse = `An error occurred while generating content: ${response.error.message}`;
-					  }
-					}
-
-					//let response = completion.data.choices[0].message;
-					conversation = conversation + messageResponse;
-					history.push(currentAuthor, currentMessage, messageResponse);
-					if (history.length > historyLength) {
-					history = history.slice(history.length - historyLength);
-					}
-					try {
-					await writeFileAsync(historyDbFilePath, JSON.stringify(history), { encoding: 'utf8' });
-					} catch (error) {
-					console.error(error);
-					}
-					messageResponse = await message.channel.send({
-						channel_id: `DISCORD_CHANNEL_ID`,
-						content: [
-							messageResponse
-						].join('\n'),
-						tts: false,
-						allowedMentions: { // "allowed_mentions" with this parameter prevents a ping
-							repliedUser: false
-						},
-						reply: {
-							messageReference: message.id
-							}
-						});
-					responseSent = true;
-					return messageResponse;
-				} catch (err) {
-					console.error(err);
-				}
-			}
+		const parts = split(answer);
+		for (let i = 0; i < parts.length; i++) {
+			// model output must never ping @everyone, roles or people
+			const options = { content: parts[i], allowedMentions: { parse: [], repliedUser: false } };
+			await (i === 0 ? message.reply(options) : message.channel.send(options));
 		}
 	},
 };
