@@ -1,57 +1,28 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const { Client, Collection, Events, GatewayIntentBits } = require('discord.js');
+'use strict';
 require('dotenv').config();
-require('./deploy-commands.js')
+const { Client, Events, GatewayIntentBits } = require('discord.js');
+const { config, createAskHandler } = require('./lib/ask');
+const { createProvider } = require('./lib/provider');
 
-const client = new Client({ intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent,
-] });
-
-client.commands = new Collection();
-const commandsPath = path.join(__dirname, 'commands');
-const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-
-for (const file of commandFiles) {
-	const filePath = path.join(commandsPath, file);
-	const command = require(filePath);
-	client.commands.set(command.data.name, command);
+function start(env = process.env) {
+  const cfg = config(env);
+  // Never login merely because an old .env is present. Preview requires
+  // deliberate opt-in and a single explicitly scoped test user.
+  if (env.DISCORD_PREVIEW_ENABLED !== 'yes' || !env.DISCORD_TOKEN ||
+      !cfg.guild || !cfg.channel || !cfg.user) {
+    console.log('Preview disabled; no Discord login.');
+    return null;
+  }
+  const handler = createAskHandler(cfg, createProvider(env));
+  // Slash commands do not need Message Content or Guild Messages intents.
+  // Do not auto-load legacy event/command files, or deploy commands on startup.
+  const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+  client.on(Events.InteractionCreate, async interaction => {
+    try { await handler(interaction); }
+    catch { console.error('Discord interaction failed. Details omitted.'); }
+  });
+  client.login(env.DISCORD_TOKEN).catch(() => console.error('Discord login failed. Details omitted.'));
+  return client;
 }
-
-const eventsPath = path.join(__dirname, 'events');
-const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
-
-for (const file of eventFiles) {
-	const filePath = path.join(eventsPath, file);
-	const event = require(filePath);
-	if (event.once) {
-		client.once(event.name, (...args) => event.execute(...args));
-	} else {
-		client.on(event.name, (...args) => event.execute(...args));
-	}
-}
-
-client.on(Events.InteractionCreate, async interaction => {
-	if (!interaction.isChatInputCommand()) return;
-
-	const command = client.commands.get(interaction.commandName);
-
-	if (!command) return;
-
-	try {
-		await command.execute(interaction);
-	} catch (error) {
-		console.error(error);
-		if (interaction.replied || interaction.deferred) {
-			await interaction.followUp({ content: 'There was an error while executing this command!', ephemeral: true });
-		} else {
-			await interaction.reply({ content: 'There was an error while executing this command!', ephemeral: true });
-		}
-	}
-});
-
-
-
-client.login(process.env.DISCORD_TOKEN);
+if (require.main === module) start();
+module.exports = { start };

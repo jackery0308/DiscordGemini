@@ -1,10 +1,9 @@
 {
   "name": "discordgpt-bot",
   "version": "1.0.0",
-  "description": "A fully-customisable ChatGPT Discord bot powered by OpenAI's GPT-3.5",
+  "description": "DiscordGemini: scoped, explicit-consent slash-command preview with an offline fixture mode",
   "main": "index.js",
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
     "discord.js": "^14.29.0",
     "dotenv": "^16.0.3"
   },
@@ -13,25 +12,20 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Yuuusername/DiscordGPT-Bot.git"
+    "url": "git+https://github.com/jackery0308/DiscordGemini.git"
   },
   "keywords": [
     "discord",
-    "discordbot",
-    "openai-api",
-    "chatgpt",
-    "gpt-3",
     "discord-bot",
-    "discordjs-v14",
-    "discordjs",
-    "discord-js",
-    "discordchatbot",
-    "discord-chatbot"
+    "discord.js",
+    "slash-command",
+    "gemini",
+    "offline-preview"
   ],
   "author": "Yuuusername",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/Yuuusername/DiscordGPT-Bot/issues"
+    "url": "https://github.com/jackery0308/DiscordGemini/issues"
   },
-  "homepage": "https://github.com/Yuuusername/DiscordGPT-Bot#readme"
+  "homepage": "https://github.com/jackery0308/DiscordGemini#readme"
 }

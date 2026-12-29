@@ -4,3 +4,7 @@ events/history.json
 node_modules/
 # Ignore memoryBank.json file
 commands/memoryBank.json
+# Local credentials and environment files (existing tracked legacy files are not changed)
+.env
+.env.*
+!.env.example

@@ -1,45 +1,30 @@
-const { REST, Routes } = require('discord.js');
-const fs = require('node:fs');
-const path = require('node:path');
+'use strict';
 require('dotenv').config();
+const { REST, Routes } = require('discord.js');
+const { config, snowflake } = require('./lib/ask');
+const { data } = require('./commands/ask');
 
-
-
-const commands = [];
-// Grab all the command files from the commands directory you created earlier
-const commandsPath = path.join(__dirname, 'commands');
-const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-// Grab the SlashCommandBuilder#toJSON() output of each command's data for deployment
-for (const file of commandFiles) {
-	const command = require(`./commands/${file}`);
-    //console.log(command);
-	commands.push(command.data.toJSON());
+async function deploy(env = process.env, args = process.argv.slice(2)) {
+  const commands = [data.toJSON()];
+  if (!args.includes('--apply')) {
+    console.log(JSON.stringify(commands, null, 2));
+    console.log('Preview only; no command registration.');
+    return false;
+  }
+  const cfg = config(env);
+  if (env.DISCORD_PREVIEW_ENABLED !== 'yes' || !env.DISCORD_TOKEN ||
+      !snowflake(env.CLIENT_ID) || !cfg.guild || !cfg.channel || !cfg.user) {
+    console.error('Preview configuration incomplete; no command registration.');
+    return false;
+  }
+  // Guild route only. PUT will replace this app's commands in this test guild.
+  // Never change existing global commands as part of this preview.
+  await new REST({ version: '10' }).setToken(env.DISCORD_TOKEN)
+    .put(Routes.applicationGuildCommands(env.CLIENT_ID, env.DISCORD_GUILD_ID), { body: commands });
+  return true;
 }
-
-// Construct and prepare an instance of the REST module
-const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
-
-// DELETE COMMAND //
-// // for global commands
-// rest.delete(Routes.applicationCommand(process.env.CLIENT_ID, '1083742842117169162'))
-// 	.then(() => console.log('Successfully deleted application command'))
-// 	.catch(console.error);
-// and deploy your commands!
-
-(async () => {
-	try {
-		console.log(`Started refreshing ${commands.length} application (/) commands.`);
-
-		// The put method is used to fully refresh all commands in the guild with the current set
-		const data = await rest.put(
-			Routes.applicationCommands(process.env.CLIENT_ID),
-			{ body: commands },
-		);
-
-		console.log(`Successfully reloaded ${data.length} application (/) commands.`);
-	} catch (error) {
-		// And of course, make sure you catch and log any errors!
-		console.error(error);
-	}
-})();
-
+if (require.main === module) deploy().catch(() => {
+  console.error('Command registration failed. Details omitted.');
+  process.exitCode = 1;
+});
+module.exports = { deploy };
