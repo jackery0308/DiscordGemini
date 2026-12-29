@@ -19,7 +19,7 @@ Node.js 22+ recommended. Run:
 npm test
 ```
 
-The tests exercise the actual entry point with fake Discord and Gemini transport; no install, tokens, external requests or account changes are required. They also retain the old legacy handler tests to document previous behaviour. When dependencies are installed with `npm ci`, `node deploy-commands.js` prints the slash-command definition without registering it, and `node index.js` with no preview opt-in exits without logging in. Do not use real credentials in a test fixture.
+The tests exercise the actual entry point with fake Discord and Gemini transport; no install, tokens, external requests or account changes are required. They also retain the old legacy handler tests with mocked imports to document previous behaviour. The legacy handler source is archival, not a supported entry point. The retired [Google Generative AI JavaScript SDK](https://github.com/google-gemini/deprecated-generative-ai-js) is deliberately absent from the dependency tree; the active adapter uses built-in fetch instead. No SDK installation is needed for those legacy tests. When dependencies are installed with `npm ci`, `node deploy-commands.js` prints the slash-command definition without registering it, and `node index.js` with no preview opt-in exits without logging in. Do not use real credentials in a test fixture.
 
 ## Controlled test-guild rehearsal (not a live rollout)
 
@@ -56,13 +56,8 @@ Conditional on that separate review, the adapter uses the official [GenerateCont
 - The legacy source and data must not be reused without review. The draft does not delete legacy data, change existing commands, or alter account settings.
 - No service account, model, payment, login or live message is created by the offline tests. Review the draft and select a separate eligible fixture rehearsal before any rollout.
 
-## Acknowledgements ##
-This project is a fork of the [DiscordGPT bot](https://autocode.com/openai/templates/discord-gpt/) developed by OpenAI using the GPT-3 language model and hosted on Autocode platform. The original bot was developed to generate text responses based on user input without message history, using text-divinci-003 in Discord servers.
+## Historical acknowledgements
 
-I've made modifications to the original code to suit my specific needs. However, the core functionality of the bot remains the same. I would like to thank Autocode and OpenAI's for their contributions to this project.
+The original repository was based on Yuuusername's [DiscordGPT-Bot](https://github.com/Yuuusername/DiscordGPT-Bot), which acknowledged the earlier OpenAI/Autocode DiscordGPT template. The original MIT license and author attribution remain. This preview is a different, consent-scoped workflow; it does not use an OpenAI GPT-3.5 API or the retired Google SDK.
 
-This project uses the following libraries:
-
-* Discord.js: (https://discord.js.org/)
-* OpenAI GPT-3.5 API: (https://platform.openai.com/docs/guides/chat)
-
+Active dependencies: [Discord.js](https://discord.js.org/) and [dotenv](https://github.com/motdotla/dotenv). The optional Gemini REST adapter remains gated as described above.
